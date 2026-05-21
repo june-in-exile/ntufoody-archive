@@ -5,7 +5,7 @@ import re
 import sys
 
 SITE = Path(__file__).parent / "site"
-WAYBACK_PREFIX = "https://web.archive.org/web/20250520im_/https://ntufoody.tw"
+WAYBACK_PREFIX = "https://web.archive.org/web/20250104013512im_/https://ntufoody.tw"
 
 IMG_PATH_RE = re.compile(r'/wp-content/uploads/[^\s"\'<>]+')
 SRCSET_ATTR_RE = re.compile(r'(srcset|data-srcset)="([^"]+)"', re.IGNORECASE)
@@ -36,7 +36,12 @@ def rewrite_srcset(match: re.Match) -> str:
 
 
 def rewrite_simple(match: re.Match) -> str:
-    return rewrite_path(match.group(0))
+    img = match.group(1)
+    # Multi-value attrs (srcset, sizes, etc.) contain whitespace/commas inside the quotes.
+    # The srcset handler runs first and already processed them; skip to avoid mangling.
+    if ' ' in img or ',' in img:
+        return match.group(0)
+    return f'"{rewrite_path(img)}"'
 
 
 def process(path: Path) -> bool:
@@ -46,8 +51,7 @@ def process(path: Path) -> bool:
         return False
     original = text
     text = SRCSET_ATTR_RE.sub(rewrite_srcset, text)
-    # Replace bare /wp-content/uploads/... attrs (href/src/data-*) but skip those already in srcset (handled above)
-    text = re.sub(r'"(/wp-content/uploads/[^"]+)"', lambda m: f'"{rewrite_path(m.group(1))}"', text)
+    text = re.sub(r'"(/wp-content/uploads/[^"]+)"', rewrite_simple, text)
     if text != original:
         path.write_text(text, encoding='utf-8')
         return True
